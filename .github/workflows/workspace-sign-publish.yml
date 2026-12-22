@@ -26,7 +26,7 @@ concurrency:
 jobs:
   sign:
     if: github.repository_id == '1506859303' && github.repository_owner_id == '372227437' && github.ref == 'refs/heads/main'
-    uses: workspace-desktop-maintenance/desktop-releases/.github/workflows/workspace-signer.yml@0f7faf6fd1a525a4def7f53d1d0390c07197a8c4
+    uses: workspace-desktop-maintenance/desktop-releases/.github/workflows/workspace-signer.yml@de194987f8ae407bbdf0ee6c6ab3c95b0d5ff241
     permissions:
       contents: read
       id-token: write
