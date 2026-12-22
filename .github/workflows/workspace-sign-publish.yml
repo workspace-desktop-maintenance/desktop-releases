@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: c7e015a436968c73a37121a9a2112d6fc50af6d7
+          ref: abd58b574b4466a65f4a9669879f65d3b4a91238
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -58,9 +58,9 @@ jobs:
           BOOTSTRAP: ${{ inputs.bootstrap }}
         run: |
           set -euo pipefail
-          printf '%s  %s\n' 'bf4d67bbe82292f17a728d5b80c6b3b952c50c12add23d5c33ffa626a376fb85' 'Workspace-public-publisher-tools.zip' | sha256sum -c -
+          printf '%s  %s\n' '658144975450c1f92b2379af71b46ed322e1cd0e059a69341b08e669dd8dc387' 'Workspace-public-publisher-tools-de194987.zip' | sha256sum -c -
           mkdir verified-publisher
-          unzip -q Workspace-public-publisher-tools.zip -d verified-publisher
+          unzip -q Workspace-public-publisher-tools-de194987.zip -d verified-publisher
           chmod 700 verified-publisher/workspace-offline-verifier-linux
           export PAYLOAD="$PWD/signed"
           cd verified-publisher
