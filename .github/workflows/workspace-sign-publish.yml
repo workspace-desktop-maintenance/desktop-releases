@@ -52,6 +52,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.sign.outputs.artifact_id }}
           path: signed
+          merge-multiple: true
       - name: Independently verify release and publish exact assets
         env:
           GH_TOKEN: ${{ github.token }}
