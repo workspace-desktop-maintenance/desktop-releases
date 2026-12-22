@@ -49,8 +49,12 @@ jobs:
           token=a['token'];print('::add-mask::'+token,flush=True)
           env=dict(os.environ,GH_TOKEN=token)
           p='repos/workspace-desktop-maintenance/build-source/contents/Workspace-private-signer-tools.zip?ref=c37c6c1535d40d98736bb953581d3414f30e93d9'
-          raw=subprocess.check_output(['gh','api','--hostname','github.com',p,'-H','Accept: application/vnd.github.raw+json'],env=env,timeout=60)
+          # Contents API raw binary media must not be decoded/transcoded by gh CLI.
+          q=urllib.request.Request(api+'/'+p,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github.raw+json','X-GitHub-Api-Version':'2022-11-28'})
+          with urllib.request.urlopen(q,timeout=60) as reply:
+            raw=reply.read(33554433)
           assert len(raw)<33554432 and hashlib.sha256(raw).hexdigest()=='ad5349ef469d1ebd46d0fbe54e38a505c35700ffb6526e6e301548989578add7'
+          print('Verified raw signer tools archive bytes; no credentials logged.')
           names={'gate.py','receipt.py','publish.py','production_candidate.py','private-build-policy.json','sign_stage.py','workspace-builder-receipt-verifier-linux'}
           tools=pathlib.Path('trusted');tools.mkdir(mode=0o700)
           with zipfile.ZipFile(io.BytesIO(raw)) as z:
