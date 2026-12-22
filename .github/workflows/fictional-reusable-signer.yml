@@ -1,0 +1,57 @@
+name: Immutable fictional signer proof
+on:
+  workflow_call:
+permissions: {}
+jobs:
+  proof:
+    if: github.repository_id == '1506859303' && github.repository_owner_id == '372227437' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Read exactly one verified fictional private artifact
+        env:
+          CLIENT_ID: Iv23liVhjX4cVHasyaLH
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,io,zipfile,hashlib,subprocess
+          def req(url, token, method='GET', payload=None):
+              headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'workspace-federation-proof'}
+              if payload is not None: headers['Content-Type']='application/json'
+              with urllib.request.urlopen(urllib.request.Request(url,headers=headers,method=method,data=None if payload is None else json.dumps(payload).encode()),timeout=25) as r:
+                  return json.load(r)
+          api='https://api.github.com'
+          repo='workspace-desktop-maintenance/build-source'
+          prefix=api+'/repos/'+repo
+          oidc=req(os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']+'&audience='+urllib.parse.quote('https://github.com/login/oauth',safe=''),os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'])['value']
+          client='?client_id='+os.environ['CLIENT_ID']
+          installation=req(prefix+'/installation'+client,oidc)
+          assert installation['id']==196046098
+          a=req(api+'/app/installations/'+str(installation['id'])+'/access_tokens'+client,oidc,'POST',{'repositories':['build-source'],'permissions':{'actions':'read','contents':'read'}})
+          token=a['token']
+          run=req(prefix+'/actions/runs/51045795975',token)
+          assert run['conclusion']=='success' and run['head_sha']=='908d3d8bffe1b1e1e8bf4fdf31904c8e52c045a9' and run['repository']['id']==1506858879 and run['head_repository']['id']==1506858879
+          m=req(prefix+'/actions/artifacts/17541527260',token)
+          assert m['workflow_run']['id']==51045795975 and m['name']=='fictional-windows-proof' and not m['expired']
+          raw=subprocess.check_output(['gh','api','--hostname','github.com','repos/'+repo+'/actions/artifacts/17541527260/zip'],env=dict(os.environ,GH_TOKEN=token),timeout=30)
+          digest='0cf253b3d575032a0fbbfc3273c5d8e24edd987253e4e97c3efe77323e0fc24a'
+          assert hashlib.sha256(raw).hexdigest()==digest and m['digest']=='sha256:'+digest and len(raw)==176
+          z=zipfile.ZipFile(io.BytesIO(raw)); assert z.namelist()==['proof.txt']
+          assert z.read('proof.txt').decode('utf-8-sig').strip()=='Fictional build only; no Workspace data.'
+          os.mkdir('proof')
+          open('proof/fictional-receipt','w').write('WORKSPACE FICTIONAL PROOF ONLY, NOT A RELEASE: '+digest+chr(10))
+          print('PASS: exact private artifact provenance, digest and fictional payload verified')
+          PY
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: 'v3.1.5'
+      - name: Sign only the fictional receipt
+        run: cosign sign-blob --yes --bundle proof/fictional-receipt.bundle proof/fictional-receipt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: fictional-signed-proof
+          path: proof/
+          retention-days: 1
+          if-no-files-found: error
