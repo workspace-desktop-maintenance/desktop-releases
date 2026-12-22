@@ -1,0 +1,67 @@
+# Enroll only after exact immutable signer/publisher pins and explicit public workflow approval.
+name: Workspace verified release
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Exact completed private build run
+        required: true
+        type: string
+      source_commit:
+        description: Exact private caller/source commit
+        required: true
+        type: string
+      bootstrap:
+        description: First migration release only
+        type: boolean
+        default: false
+      publish:
+        description: Publish verified package (false means manifest-only proof)
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: workspace-stable-publication
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository_id == '1506859303' && github.repository_owner_id == '372227437' && github.ref == 'refs/heads/main'
+    uses: workspace-desktop-maintenance/desktop-releases/.github/workflows/workspace-signer.yml@0f7faf6fd1a525a4def7f53d1d0390c07197a8c4
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      build_run: ${{ inputs.build_run }}
+      source_commit: ${{ inputs.source_commit }}
+      bootstrap: ${{ inputs.bootstrap }}
+      release_payload: ${{ inputs.publish }}
+  publish:
+    if: inputs.publish && github.repository_id == '1506859303' && github.repository_owner_id == '372227437' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    needs: sign
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c7e015a436968c73a37121a9a2112d6fc50af6d7
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact_id }}
+          path: signed
+      - name: Independently verify release and publish exact assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOOTSTRAP: ${{ inputs.bootstrap }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'bf4d67bbe82292f17a728d5b80c6b3b952c50c12add23d5c33ffa626a376fb85' 'Workspace-public-publisher-tools.zip' | sha256sum -c -
+          mkdir verified-publisher
+          unzip -q Workspace-public-publisher-tools.zip -d verified-publisher
+          chmod 700 verified-publisher/workspace-offline-verifier-linux
+          export PAYLOAD="$PWD/signed"
+          cd verified-publisher
+          python3 publish.py "$PAYLOAD" "$BOOTSTRAP"
