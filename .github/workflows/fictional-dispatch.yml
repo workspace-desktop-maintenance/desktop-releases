@@ -1,0 +1,11 @@
+name: Fictional end-to-end signing proof
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  call:
+    if: github.repository_id == '1506859303' && github.repository_owner_id == '372227437' && github.ref == 'refs/heads/main'
+    uses: workspace-desktop-maintenance/desktop-releases/.github/workflows/fictional-reusable-signer.yml@75112fd5165c2904defd54a9ea8c8bdfb9695f66
+    permissions:
+      contents: read
+      id-token: write
