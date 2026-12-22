@@ -1,0 +1,84 @@
+name: Immutable Workspace signer
+on:
+  workflow_call:
+    inputs:
+      build_run:
+        required: true
+        type: string
+      source_commit:
+        required: true
+        type: string
+      bootstrap:
+        required: true
+        type: boolean
+      release_payload:
+        required: true
+        type: boolean
+jobs:
+  sign:
+    if: github.repository_id == '1506859303' && github.repository_owner_id == '372227437' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.workflow_ref == 'workspace-desktop-maintenance/desktop-releases/.github/workflows/workspace-sign-publish.yml@refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      artifact_id: ${{ steps.output.outputs.artifact-id }}
+      digest: ${{ steps.output.outputs.artifact-digest }}
+    steps:
+      - name: Verify exact private tested candidate using ephemeral reader
+        env:
+          BUILD_RUN: ${{ inputs.build_run }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,subprocess,urllib.parse,urllib.request,zipfile,io
+          assert re.fullmatch('[1-9][0-9]*',os.environ['BUILD_RUN']) and re.fullmatch('[a-f0-9]{40}',os.environ['SOURCE_COMMIT'])
+          def req(url,token,method='GET',payload=None):
+            q=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},data=None if payload is None else json.dumps(payload).encode())
+            if payload is not None:q.add_header('Content-Type','application/json')
+            with urllib.request.urlopen(q,timeout=25) as r:return json.load(r)
+          audience=urllib.parse.quote('https://github.com/login/oauth',safe='')
+          oidc=req(os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']+'&audience='+audience,os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'])['value']
+          api='https://api.github.com';client='?client_id=Iv23liVhjX4cVHasyaLH'
+          inst=req(api+'/repos/workspace-desktop-maintenance/build-source/installation'+client,oidc)
+          assert inst['id']==196046098
+          a=req(api+'/app/installations/196046098/access_tokens'+client,oidc,'POST',{'repositories':['build-source'],'permissions':{'actions':'read','contents':'read'}})
+          assert a['permissions']['actions']=='read' and a['permissions']['contents']=='read' and all(v=='read' for v in a['permissions'].values())
+          token=a['token'];print('::add-mask::'+token,flush=True)
+          env=dict(os.environ,GH_TOKEN=token)
+          p='repos/workspace-desktop-maintenance/build-source/contents/Workspace-private-signer-tools.zip?ref=c37c6c1535d40d98736bb953581d3414f30e93d9'
+          raw=subprocess.check_output(['gh','api','--hostname','github.com',p,'-H','Accept: application/vnd.github.raw+json'],env=env,timeout=60)
+          assert len(raw)<33554432 and hashlib.sha256(raw).hexdigest()=='ad5349ef469d1ebd46d0fbe54e38a505c35700ffb6526e6e301548989578add7'
+          names={'gate.py','receipt.py','publish.py','production_candidate.py','private-build-policy.json','sign_stage.py','workspace-builder-receipt-verifier-linux'}
+          tools=pathlib.Path('trusted');tools.mkdir(mode=0o700)
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            assert len(z.infolist())==len(names) and set(z.namelist())==names and sum(i.file_size for i in z.infolist())<67108864
+            for n in names:(tools/n).write_bytes(z.read(n))
+          helper=tools/'workspace-builder-receipt-verifier-linux';helper.chmod(0o700)
+          subprocess.run(['python3',str(tools/'production_candidate.py'),str(tools/'private-build-policy.json'),str(helper),os.environ['BUILD_RUN'],os.environ['SOURCE_COMMIT'],'candidate'],env=env,check=True,timeout=180)
+          print('Verified private candidate receipt and package; ephemeral access ends with this step.')
+          PY
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.5
+      - name: Prepare canonical manifest and sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOOTSTRAP: ${{ inputs.bootstrap }}
+          RELEASE_PAYLOAD: ${{ inputs.release_payload }}
+        run: |
+          set -euo pipefail
+          python3 trusted/sign_stage.py prepare candidate "$BOOTSTRAP" canonical
+          cosign sign-blob --yes --bundle canonical.bundle canonical
+          mkdir signed
+          python3 trusted/sign_stage.py wrap canonical canonical.bundle signed/Workspace-Stable.manifest
+          if [[ "$RELEASE_PAYLOAD" == true ]]; then cp candidate/Workspace-Update.zip signed/; fi
+      - id: output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: workspace-signed-release
+          path: signed/
+          retention-days: 1
+          if-no-files-found: error
